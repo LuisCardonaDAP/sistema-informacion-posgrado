@@ -11,14 +11,22 @@ class UserController extends Controller
 {
     public function obtenerUsuarios(Request $request)
     {
-        return response()->json([
-            'users' => User::select(
+        $user = auth()->user();
+        $query = User::select(
                 'id',
                 'id_uaa',
                 'name',
                 'email',
                 'seccion',
-            )->orderBy('name')->get()
+            )->orderBy('name');
+
+        if(!$user->hasAnyRole(['admin'])) {
+            $query->where('seccion', $user->seccion);
+        }
+
+        $usuarios = $query->get();
+        return response()->json([
+            'users' => $usuarios
         ]);
     }
 

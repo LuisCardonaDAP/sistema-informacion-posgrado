@@ -18,63 +18,29 @@ class FolioController extends Controller
     public function store(Request $request) //Crear Folios Nuevos
     {
         $request->validate([
+            'folio' => 'required|string|unique:folio_dap,folio',
             'responsable' => 'required|integer',
-            'id_seccion' => 'required|integer',
             'asunto' => 'required|string',
             'tipo_asunto' => 'nullable|in:Solicitar,Informar',
             'dirigido' => 'required|string',
-            //'fecha' => 'required|date_format:d-m-Y',
+            'fecha' => 'required|date_format:d-m-Y',
         ]);
 
-        $user = auth::user();
+        $user = auth()->user();
 
-        $year = Carbon::now()->format('y');
+        $responsable = User::findOrFail($request->responsable);
 
-        $folio = DB::transaction(function () use ($request, $year) {
-            
-            $sequence = DB::table('folio_sequences')
-                ->where('year', $year)
-                //->where('id_seccion', $request->id_seccion)
-                ->lockForUpdate()
-                ->first();
-
-            if (!$sequence) {
-                DB::table('folio_sequences')->insert([
-                    'year' => $year,
-                    //'id_seccion' => $request->id_seccion,
-                    'last_number' => 1,
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]);
-                $nextNumber = 1;
-            } else {
-                $nextNumber = $sequence->last_number + 1;
-
-                DB::table('folio_sequences')
-                    ->where('id', $sequence->id)
-                    ->update([
-                        'last_number' => $nextNumber,
-                        'updated_at' => now(),
-                    ]);
-            }
-
-            $codigoFolio = "DGIP-DAP-{$year}-{$nextNumber}";
-    
-            //Fecha generada auto con hoy
-            $fecha = Carbon::now()->format('Y-m-d');
-    
-            return FolioDap::create([
-                'folio' => $codigoFolio,
-                'id_seccion' => $request->id_seccion,
-                'responsable' => $request->responsable,
-                'asunto' => $request->asunto,
-                'tipo_asunto' => $request->tipo_asunto,
-                'dirigido' => $request->dirigido,
-                //'fecha' => Carbon::createFromFormat('d-m-Y', $request->fecha),//->format('Y-m-d'),
-                'fecha' => $fecha,//->format('Y-m-d'),
-                'archivo' => null,
-            ]);
-        });
+        return FolioDap::create([
+            'folio' => $request->folio,
+            'id_seccion' => $responsable->id_seccion,
+            'responsable' => $request->responsable,
+            'asunto' => $request->asunto,
+            'tipo_asunto' => $request->tipo_asunto,
+            'dirigido' => $request->dirigido,
+            'fecha' => Carbon::createFromFormat('d-m-Y', $request->fecha)->format('Y-m-d'),
+            // 'fecha' => $fecha,//->format('Y-m-d'),
+            'archivo' => null,
+        ]);
 
 
         $folio->load(['responsableUsuario', 'seccion']);
@@ -97,10 +63,18 @@ class FolioController extends Controller
     }
 
     public function obtenerFolios() {
-        $folios = FolioDap::with([
+        $user = auth::user();
+
+        $query = FolioDap::with([
             'seccion',
             'responsableUsuario'
-        ])->get();
+        ]);
+
+        if(!$user->hasAnyRole(['admin'])) {
+            $query->where('id_seccion', $user->id_seccion);
+        }
+
+        $folios = $query->get();
 
         $response = $folios->map(function ($folio) {
             return [
